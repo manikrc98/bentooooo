@@ -70,6 +70,7 @@
 
 /* ── Card base ───────────────────────────────────────────────── */
 .bento-card {
+  border: 1px solid #e4e4e7;
   transition: box-shadow 0.15s, transform 0.15s;
 }
 
