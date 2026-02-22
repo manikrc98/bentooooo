@@ -1,6 +1,5 @@
 import { useRef, useEffect } from 'react'
 import MessageBubble from './MessageBubble.jsx'
-import { Loader2 } from 'lucide-react'
 
 export default function MessageList({ messages, isLoading }) {
   const bottomRef = useRef(null)
@@ -26,11 +25,10 @@ export default function MessageList({ messages, isLoading }) {
 
       {isLoading && (
         <div className="flex gap-2 items-center">
-          <div className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center">
-            <Loader2 size={14} className="animate-spin text-zinc-500" />
-          </div>
-          <div className="px-3 py-2 rounded-2xl rounded-tl-md bg-white border border-zinc-200 text-zinc-400 text-sm">
-            Thinking...
+          <div className="w-7 h-7 rounded-full skeleton-shimmer-light shrink-0" />
+          <div className="flex flex-col gap-1.5 px-3 py-2.5 rounded-2xl rounded-tl-md bg-white border border-zinc-200">
+            <div className="h-2.5 w-24 rounded-full skeleton-shimmer-light" />
+            <div className="h-2.5 w-16 rounded-full skeleton-shimmer-light" />
           </div>
         </div>
       )}
