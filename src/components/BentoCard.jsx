@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { GripVertical, Check, X } from 'lucide-react'
+import { GripVertical, Check, X, ExternalLink } from 'lucide-react'
 import { UPDATE_CARD_CONTENT, RESIZE_CARD } from '../store/cardStore.js'
 import { clampBento, parseBento, formatBento } from '../utils/bentoDimensions.js'
 import { useMediaLoad } from '../contexts/MediaLoadContext.jsx'
@@ -450,6 +450,15 @@ export default function BentoCard({
       onMouseEnter={() => isEditMode && setIsHovered(true)}
       onMouseLeave={() => isEditMode && setIsHovered(false)}
     >
+      {/* ── External link icon — preview mode only, visible on hover ──── */}
+      {!isEditMode && linkUrl && (
+        <div className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center
+          rounded-lg bg-black/15 backdrop-blur-sm text-white
+          opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-30 pointer-events-none">
+          <ExternalLink size={13} />
+        </div>
+      )}
+
       {/* ── Image background ───────────────────────────────────────────── */}
       {type === 'image' && imageUrl && (
         <>

@@ -34,6 +34,24 @@ export default function App({ profileData, isOwner, username, profileUserId }) {
 
   const { user, signInWithGoogle, signOut, authError, clearAuthError } = useAuth()
 
+  // Sync favicon with the bio avatar
+  useEffect(() => {
+    const avatarUrl = bio?.avatar
+    const link = document.querySelector("link[rel='icon']") || (() => {
+      const el = document.createElement('link')
+      el.rel = 'icon'
+      document.head.appendChild(el)
+      return el
+    })()
+    if (avatarUrl) {
+      link.type = 'image/png'
+      link.href = avatarUrl
+    } else {
+      link.type = 'image/svg+xml'
+      link.href = '/bento.svg'
+    }
+  }, [bio?.avatar])
+
   // Non-owners always see preview mode
   const effectiveMode = isOwner ? mode : 'preview'
 
@@ -145,6 +163,7 @@ export default function App({ profileData, isOwner, username, profileUserId }) {
               onCardSelect={handleSelect}
               adjustingCardId={adjustingCardId}
               onAdjustCancel={() => setAdjustingCardId(null)}
+              isOwner={isOwner}
             />
           </div>
 

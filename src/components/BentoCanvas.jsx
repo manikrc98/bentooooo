@@ -30,7 +30,7 @@ function SectionDivider({ index, hovered, onHover, onClick, interactive = true }
   )
 }
 
-export default function BentoCanvas({ state, dispatch, selectedCardId, onCardSelect, adjustingCardId, onAdjustCancel }) {
+export default function BentoCanvas({ state, dispatch, selectedCardId, onCardSelect, adjustingCardId, onAdjustCancel, isOwner }) {
   const { sections, mode } = state
 
   const [deletingSectionId, setDeletingSectionId] = useState(null)
@@ -164,7 +164,7 @@ export default function BentoCanvas({ state, dispatch, selectedCardId, onCardSel
       ) : (
         <MediaLoadProvider sections={sections}>
         <div className="w-full max-w-4xl mx-auto pb-16">
-          {!isDragging && (
+          {!isDragging && isOwner && (
             <SectionDivider
               index={0}
               hovered={hoveredDivider === 0}
