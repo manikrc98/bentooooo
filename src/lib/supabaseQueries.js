@@ -43,6 +43,7 @@ export async function loadProfileByUsername(username) {
         type: card.content_type,
         imageUrl: card.image_url,
         videoUrl: card.video_url,
+        thumbnailUrl: card.thumbnail_url || null,
         text: card.text_body,
         title: card.title,
         bgColor: card.bg_color,
@@ -161,6 +162,7 @@ export async function saveProfile(profileUserId, state) {
       content_type: card.content.type,
       image_url: card.content.imageUrl,
       video_url: card.content.videoUrl,
+      thumbnail_url: card.content.thumbnailUrl || null,
       text_body: card.content.text,
       title: card.content.title,
       bg_color: card.content.bgColor,
@@ -238,4 +240,15 @@ export async function saveProfile(profileUserId, state) {
       if (error) throw new Error(`[bio_blocks.upsert] ${error.message}`)
     }
   }
+}
+
+// ── THUMBNAIL ──────────────────────────────────────────────────────────────────
+
+/** Update thumbnail_url for a single card row. Used by the one-time backfill. */
+export async function updateCardThumbnail(cardId, thumbnailUrl) {
+  const { error } = await supabase
+    .from('cards')
+    .update({ thumbnail_url: thumbnailUrl })
+    .eq('id', cardId)
+  if (error) throw new Error(`[cards.update thumbnail] ${error.message}`)
 }

@@ -1,9 +1,10 @@
 import { useEffect, useCallback, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
-import { saveProfile } from '../lib/supabaseQueries.js'
+import { saveProfile, updateCardThumbnail } from '../lib/supabaseQueries.js'
 import { LOAD_STATE, SAVE } from '../store/cardStore.js'
 import { parseBento } from '../utils/bentoDimensions.js'
 import { compressFromUrl, estimateCardMaxDimension } from '../utils/imageCompression.js'
+import { extractFrameAsBlob } from '../utils/videoThumbnail.js'
 
 /** Collect all blob URLs from state (cards + bio avatar) */
 function collectBlobUrls(state) {
@@ -48,6 +49,23 @@ async function uploadBlob(blobUrl, userId) {
   return urlData.publicUrl
 }
 
+/** Upload a JPEG thumbnail Blob to Supabase Storage and return the public URL */
+async function uploadThumbnailBlob(blob, userId) {
+  const fileName = `${userId}/thumbnails/thumb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`
+
+  const { error } = await supabase.storage
+    .from('bento-assets')
+    .upload(fileName, blob, { contentType: 'image/jpeg', upsert: false })
+
+  if (error) throw error
+
+  const { data: urlData } = supabase.storage
+    .from('bento-assets')
+    .getPublicUrl(fileName)
+
+  return urlData.publicUrl
+}
+
 /** Replace blob URLs in config with Supabase public URLs */
 function replaceUrls(config, urlMap) {
   const json = JSON.stringify(config)
@@ -61,6 +79,7 @@ function replaceUrls(config, urlMap) {
 export function usePersistence(state, dispatch, profileData, profileUserId) {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(null)
+  const [backfilling, setBackfilling] = useState(false)
 
   // Load saved state from profileData on first mount
   useEffect(() => {
@@ -77,6 +96,21 @@ export function usePersistence(state, dispatch, profileData, profileUserId) {
     setSaveError(null)
 
     try {
+      // Extract thumbnails from new video blob cards before anything else.
+      // The blob URLs are still valid here and frame extraction is cheap.
+      const thumbnailBlobMap = {} // cardId -> Blob
+      for (const section of state.sections || []) {
+        for (const card of section.cards || []) {
+          if (
+            card.content.type === 'video' &&
+            card.content.videoUrl?.startsWith('blob:')
+          ) {
+            const blob = await extractFrameAsBlob(card.content.videoUrl)
+            if (blob) thumbnailBlobMap[card.id] = blob
+          }
+        }
+      }
+
       // Compress any uncompressed image blobs before uploading.
       // Videos can't be re-encoded client-side — just skip them.
       // On failure, fall back to the original blob.
@@ -108,6 +142,17 @@ export function usePersistence(state, dispatch, profileData, profileUserId) {
         urlMap[url] = await uploadBlob(compressionMap[url] ?? url, profileUserId)
       }
 
+      // Upload thumbnail blobs for new video cards
+      const thumbnailPublicUrls = {} // cardId -> publicUrl
+      for (const [cardId, blob] of Object.entries(thumbnailBlobMap)) {
+        try {
+          thumbnailPublicUrls[cardId] = await uploadThumbnailBlob(blob, profileUserId)
+        } catch (err) {
+          // Don't fail the whole publish if a thumbnail upload fails
+          console.warn('Thumbnail upload failed for card', cardId, err)
+        }
+      }
+
       // Build state snapshot with public URLs
       const stateSnapshot = {
         sections: state.sections,
@@ -118,10 +163,28 @@ export function usePersistence(state, dispatch, profileData, profileUserId) {
         ? replaceUrls(stateSnapshot, urlMap)
         : stateSnapshot
 
-      // Save to relational tables
-      await saveProfile(profileUserId, finalState)
+      // Inject thumbnail URLs into the DB-bound snapshot (not into Redux state)
+      const hasThumbnails = Object.keys(thumbnailPublicUrls).length > 0
+      const finalStateForDB = hasThumbnails
+        ? {
+            ...finalState,
+            sections: finalState.sections.map(section => ({
+              ...section,
+              cards: section.cards.map(card => ({
+                ...card,
+                content: thumbnailPublicUrls[card.id]
+                  ? { ...card.content, thumbnailUrl: thumbnailPublicUrls[card.id] }
+                  : card.content,
+              })),
+            })),
+          }
+        : finalState
 
-      // Reload state with public URLs so editor shows them
+      // Save to relational tables (includes thumbnail_url for new video cards)
+      await saveProfile(profileUserId, finalStateForDB)
+
+      // Reload state with public URLs so editor shows them.
+      // Thumbnail URLs are DB-only and not loaded into Redux state this session.
       dispatch({ type: LOAD_STATE, payload: finalState })
       dispatch({ type: SAVE })
     } catch (err) {
@@ -132,7 +195,44 @@ export function usePersistence(state, dispatch, profileData, profileUserId) {
     }
   }, [state.sections, state.bio, state.gridConfig, dispatch, profileUserId, saving])
 
+  /**
+   * One-time backfill: generate and upload thumbnails for existing video cards
+   * that were published before thumbnail support was added (no thumbnailUrl yet).
+   */
+  const backfillThumbnails = useCallback(async () => {
+    if (!profileUserId || backfilling) return
+    setBackfilling(true)
+
+    try {
+      const videoCards = []
+      for (const section of state.sections || []) {
+        for (const card of section.cards || []) {
+          if (
+            card.content.type === 'video' &&
+            card.content.videoUrl &&
+            !card.content.thumbnailUrl
+          ) {
+            videoCards.push(card)
+          }
+        }
+      }
+
+      for (const card of videoCards) {
+        try {
+          const blob = await extractFrameAsBlob(card.content.videoUrl)
+          if (!blob) continue
+          const thumbUrl = await uploadThumbnailBlob(blob, profileUserId)
+          if (thumbUrl) await updateCardThumbnail(card.id, thumbUrl)
+        } catch (err) {
+          console.error('Backfill failed for card', card.id, err)
+        }
+      }
+    } finally {
+      setBackfilling(false)
+    }
+  }, [state.sections, profileUserId, backfilling])
+
   const clearSaveError = useCallback(() => setSaveError(null), [])
 
-  return { save, saving, saveError, clearSaveError }
+  return { save, saving, saveError, clearSaveError, backfillThumbnails, backfilling }
 }

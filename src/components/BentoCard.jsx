@@ -289,7 +289,8 @@ export default function BentoCard({
   isAdjusting, onAdjustCancel,
 }) {
   const { id, bento, content } = card
-  const { type = 'image', imageUrl, videoUrl, text, title, bgColor, textColor, linkUrl,
+  const { type = 'image', imageUrl, videoUrl, thumbnailUrl: savedThumbnailUrl,
+          text, title, bgColor, textColor, linkUrl,
           manualFontSize = null,
           mediaScale = 1, mediaOffsetX = 0, mediaOffsetY = 0 } = content
   const [isHovered, setIsHovered] = useState(false)
@@ -303,20 +304,38 @@ export default function BentoCard({
   const [imgLoaded, setImgLoaded] = useState(false)
   const [videoLoaded, setVideoLoaded] = useState(false)
   const [thumbnailUrl, setThumbnailUrl] = useState(null)
+  // true once extractVideoThumbnail resolves (success or failure) — gates <video> mount
+  const [thumbnailResolved, setThumbnailResolved] = useState(false)
 
   // Reset loaded flags when media URL changes
   useEffect(() => { setImgLoaded(false) }, [imageUrl])
-  useEffect(() => { setVideoLoaded(false) }, [videoUrl])
+  useEffect(() => {
+    setVideoLoaded(false)
+    setThumbnailUrl(null)
+    setThumbnailResolved(false)
+  }, [videoUrl, savedThumbnailUrl])
 
-  // Extract a thumbnail from frame 0 of videos (lightweight — metadata only)
+  // Show a thumbnail (frame 0) while the full video loads.
+  // If a thumbnail was persisted to Supabase (savedThumbnailUrl from DB), use it
+  // immediately — no extraction needed. Otherwise fall back to client-side extraction.
   useEffect(() => {
     if (type !== 'video' || !videoUrl) return
+
+    if (savedThumbnailUrl) {
+      setThumbnailUrl(savedThumbnailUrl)
+      setThumbnailResolved(true)
+      return
+    }
+
     let cancelled = false
     extractVideoThumbnail(videoUrl).then(url => {
-      if (!cancelled && url) setThumbnailUrl(url)
+      if (!cancelled) {
+        if (url) setThumbnailUrl(url)
+        setThumbnailResolved(true)
+      }
     })
     return () => { cancelled = true }
-  }, [type, videoUrl])
+  }, [type, videoUrl, savedThumbnailUrl])
 
   // Preload image once the queue clears this card to load
   useEffect(() => {
@@ -436,7 +455,7 @@ export default function BentoCard({
         <>
           {/* Skeleton shimmer — visible until the image has loaded */}
           {!imgLoaded && (
-            <div className="absolute inset-0 pointer-events-none animate-pulse bg-black/10" />
+            <div className="absolute inset-0 pointer-events-none skeleton-shimmer" />
           )}
 
           {/* Actual image — only rendered once the queue releases this card,
@@ -473,7 +492,7 @@ export default function BentoCard({
         >
           {/* Skeleton shimmer — visible until either thumbnail or video is ready */}
           {!thumbnailUrl && !videoLoaded && (
-            <div className="absolute inset-0 animate-pulse bg-black/10" />
+            <div className="absolute inset-0 skeleton-shimmer" />
           )}
 
           {/* Thumbnail (frame 0) — shown while the full video is loading */}
@@ -489,8 +508,10 @@ export default function BentoCard({
             />
           )}
 
-          {/* Actual video — only mounted once the queue releases this card */}
-          {isReady && (
+          {/* Actual video — mounted only after the queue releases this card
+              AND the thumbnail extraction has settled, so frame 0 is always
+              visible before the video begins loading */}
+          {isReady && thumbnailResolved && (
             <video
               src={videoUrl}
               autoPlay
