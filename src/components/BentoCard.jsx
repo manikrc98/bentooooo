@@ -292,11 +292,14 @@ export default function BentoCard({
   const { type = 'image', imageUrl, videoUrl, thumbnailUrl: savedThumbnailUrl,
           text, title, bgColor, textColor, linkUrl,
           manualFontSize = null,
-          mediaScale = 1, mediaOffsetX = 0, mediaOffsetY = 0 } = content
+          mediaScale = 1, mediaOffsetX = 0, mediaOffsetY = 0,
+          mediaRefW = null, mediaRefH = null } = content
   const [isHovered, setIsHovered] = useState(false)
   const [shiftHeld, setShiftHeld] = useState(false)
   const [autoFontSize, setAutoFontSize] = useState(60)
   const cardRef = useRef(null)
+  const [cardW, setCardW] = useState(0)
+  const [cardH, setCardH] = useState(0)
 
   // ── Media loading state ──────────────────────────────────────────────────
   const mediaUrl = type === 'image' ? imageUrl : type === 'video' ? videoUrl : null
@@ -337,6 +340,19 @@ export default function BentoCard({
     return () => { cancelled = true }
   }, [type, videoUrl, savedThumbnailUrl])
 
+  // Track card dimensions so media offsets scale proportionally on viewport resize
+  useEffect(() => {
+    const el = cardRef.current
+    if (!el) return
+    const ro = new ResizeObserver(entries => {
+      const { width, height } = entries[0].contentRect
+      setCardW(width)
+      setCardH(height)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   // Preload image once the queue clears this card to load
   useEffect(() => {
     if (!isReady || type !== 'image' || !imageUrl) return
@@ -353,19 +369,33 @@ export default function BentoCard({
   const [adjOffsetY, setAdjOffsetY] = useState(0)
   const dragStateRef = useRef(null) // { startX, startY, startOffsetX, startOffsetY }
 
-  // Sync local adjust state when adjust mode opens
+  // Sync local adjust state when adjust mode opens.
+  // Seed from the *displayed* (scaled) offset so the image doesn't jump when
+  // the adjuster opens on a card that is currently a different size than when
+  // the crop was last saved.
   useEffect(() => {
     if (isAdjusting) {
       setAdjScale(mediaScale)
-      setAdjOffsetX(mediaOffsetX)
-      setAdjOffsetY(mediaOffsetY)
+      const W = cardRef.current?.offsetWidth || 1
+      const H = cardRef.current?.offsetHeight || 1
+      setAdjOffsetX(mediaRefW && W ? mediaOffsetX * (W / mediaRefW) : mediaOffsetX)
+      setAdjOffsetY(mediaRefH && H ? mediaOffsetY * (H / mediaRefH) : mediaOffsetY)
     }
   }, [isAdjusting]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleAdjustSave() {
     dispatch({
       type: UPDATE_CARD_CONTENT,
-      payload: { id, updates: { mediaScale: adjScale, mediaOffsetX: adjOffsetX, mediaOffsetY: adjOffsetY } },
+      payload: {
+        id,
+        updates: {
+          mediaScale: adjScale,
+          mediaOffsetX: adjOffsetX,
+          mediaOffsetY: adjOffsetY,
+          mediaRefW: cardRef.current?.offsetWidth ?? null,
+          mediaRefH: cardRef.current?.offsetHeight ?? null,
+        },
+      },
     })
     onAdjustCancel?.()
   }
@@ -410,6 +440,17 @@ export default function BentoCard({
   const activeScale = isAdjusting ? adjScale : mediaScale
   const activeOffsetX = isAdjusting ? adjOffsetX : mediaOffsetX
   const activeOffsetY = isAdjusting ? adjOffsetY : mediaOffsetY
+
+  // Scale saved pixel offsets to the current card size so the crop stays
+  // proportional when the viewport (and thus card dimensions) change.
+  // Falls back to the raw pixel value for older cards that have no reference dims.
+  // During an adjust session the offsets are live pixels — no scaling needed.
+  const displayOffsetX = isAdjusting
+    ? activeOffsetX
+    : (mediaRefW && cardW ? activeOffsetX * (cardW / mediaRefW) : activeOffsetX)
+  const displayOffsetY = isAdjusting
+    ? activeOffsetY
+    : (mediaRefH && cardH ? activeOffsetY * (cardH / mediaRefH) : activeOffsetY)
 
   useEffect(() => {
     if (!isEditMode) return
@@ -478,8 +519,8 @@ export default function BentoCard({
                 backgroundPosition: 'center',
                 backgroundRepeat: 'no-repeat',
                 transformOrigin: 'center',
-                transform: (activeScale !== 1 || activeOffsetX !== 0 || activeOffsetY !== 0)
-                  ? `scale(${activeScale}) translate(${activeOffsetX / activeScale}px, ${activeOffsetY / activeScale}px)`
+                transform: (activeScale !== 1 || displayOffsetX !== 0 || displayOffsetY !== 0)
+                  ? `scale(${activeScale}) translate(${displayOffsetX / activeScale}px, ${displayOffsetY / activeScale}px)`
                   : undefined,
                 opacity: imgLoaded ? 1 : 0,
               }}
@@ -494,8 +535,8 @@ export default function BentoCard({
           className="absolute inset-0 pointer-events-none"
           style={{
             transformOrigin: 'center',
-            transform: (activeScale !== 1 || activeOffsetX !== 0 || activeOffsetY !== 0)
-              ? `scale(${activeScale}) translate(${activeOffsetX / activeScale}px, ${activeOffsetY / activeScale}px)`
+            transform: (activeScale !== 1 || displayOffsetX !== 0 || displayOffsetY !== 0)
+              ? `scale(${activeScale}) translate(${displayOffsetX / activeScale}px, ${displayOffsetY / activeScale}px)`
               : undefined,
           }}
         >

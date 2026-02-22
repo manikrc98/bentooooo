@@ -105,6 +105,16 @@ export default function TopBar({ mode, isDirty, onSave, saving, saveError, onCle
 
       {/* Actions */}
       <div className="flex items-center gap-2">
+        {/* TEMP: force-save button — remove once crop backfill is done */}
+        <button
+          onClick={onSave}
+          disabled={saving}
+          className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-medium transition-all bg-emerald-500 hover:bg-emerald-400 text-white disabled:opacity-50"
+          title="Force save all"
+        >
+          <Save size={13} />
+          Save All
+        </button>
         <button
           onClick={onReset}
           className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-medium transition-all

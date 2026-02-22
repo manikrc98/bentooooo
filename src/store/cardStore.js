@@ -44,6 +44,8 @@ export function makeCard(bento = '1x1', id, type = 'image') {
       mediaScale: 1,          // zoom multiplier for image/video (1 = cover)
       mediaOffsetX: 0,        // horizontal pan offset in px from center
       mediaOffsetY: 0,        // vertical pan offset in px from center
+      mediaRefW: null,        // card width (px) when the crop was last saved — used to scale offsets proportionally on resize
+      mediaRefH: null,        // card height (px) when the crop was last saved
       isCompressed: false,    // true after the Compress action has run on this card
     },
   }
