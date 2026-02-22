@@ -11,6 +11,7 @@ function responsiveColumns(containerWidth, maxColumns, cellGap) {
   // Available width per column = (containerWidth - gaps) / cols
   // We find the largest column count <= maxColumns where each column is >= minColWidth.
   for (let cols = maxColumns; cols >= 1; cols--) {
+    if (cols === 3 && maxColumns >= 4) continue  // skip 3-column layout for 4-col grids
     const available = (containerWidth - cellGap * (cols - 1)) / cols
     if (available >= minColWidth) return cols
   }
