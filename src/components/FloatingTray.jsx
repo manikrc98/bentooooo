@@ -1,7 +1,6 @@
 import { useRef } from 'react'
 import { Trash2, ImagePlus, Video, Type, Link, Crop } from 'lucide-react'
 import { UPDATE_CARD_CONTENT } from '../store/cardStore.js'
-import { compressImage } from '../utils/imageCompression.js'
 
 function TrayDivider() {
   return <div className="w-px h-8 bg-zinc-200 mx-1" />
@@ -17,8 +16,7 @@ export default function FloatingTray({ selectedCard, onRemove, dispatch, onStart
   async function handleImageUpload(e) {
     const file = e.target.files?.[0]
     if (!file || !selectedCard) return
-    const compressed = await compressImage(file)
-    const url = URL.createObjectURL(compressed)
+    const url = URL.createObjectURL(file)
     dispatch({ type: UPDATE_CARD_CONTENT, payload: { id: selectedCard.id, updates: { type: 'image', imageUrl: url, videoUrl: '' } } })
   }
 

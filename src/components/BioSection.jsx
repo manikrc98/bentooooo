@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Plus, Trash2, ImagePlus } from 'lucide-react'
 import { SET_BIO, CLEAR_BIO } from '../store/cardStore.js'
-import { compressImage } from '../utils/imageCompression.js'
 import ConfirmModal from './ConfirmModal.jsx'
 import BioLinkTray from './BioLinkTray.jsx'
 
@@ -160,8 +159,7 @@ export default function BioSection({ bio, mode, dispatch }) {
   async function handleAvatarUpload(e) {
     const file = e.target.files?.[0]
     if (!file) return
-    const compressed = await compressImage(file)
-    const url = URL.createObjectURL(compressed)
+    const url = URL.createObjectURL(file)
     dispatch({ type: SET_BIO, payload: { avatar: url } })
   }
 
