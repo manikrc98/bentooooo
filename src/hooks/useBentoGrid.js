@@ -6,7 +6,7 @@ import BentoGrid from '@bentogrid/core'
  * columns that actually fit comfortably.  Each column needs roughly 160 px
  * (plus gap) to remain usable.
  */
-function responsiveColumns(containerWidth, maxColumns, cellGap) {
+export function responsiveColumns(containerWidth, maxColumns, cellGap) {
   const minColWidth = 160
   // Available width per column = (containerWidth - gaps) / cols
   // We find the largest column count <= maxColumns where each column is >= minColWidth.
