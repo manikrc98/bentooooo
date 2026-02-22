@@ -152,6 +152,27 @@
   }
 }
 
+/* ── Wide viewport centering (> 1260px) ─────────────────────── */
+/* Keep sidebar + canvas close together, centered with equal margins */
+@media (min-width: 1260px) {
+  .layout-row {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .layout-row > .bio-sidebar {
+    margin-right: 40px;
+  }
+
+  /* BentoCanvas outer wrapper — pin to 896px (matches inner max-w-4xl) */
+  .layout-row > div:not(.bio-sidebar) {
+    flex: 0 0 896px;
+    max-width: 896px;
+    min-width: 0;
+  }
+}
+
 /* ── Quota Indicator ─────────────────────────────────────────── */
 .quota-indicator {
   padding: 12px;

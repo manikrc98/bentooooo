@@ -135,7 +135,7 @@ export default function App({ profileData, isOwner, username, profileUserId }) {
         </div>
       ) : (
         <>
-          <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto px-6 py-6 relative">
+          <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto px-6 py-6 relative layout-row">
             <BioSection bio={bio} mode={effectiveMode} dispatch={trackedDispatch} />
 
             <BentoCanvas
