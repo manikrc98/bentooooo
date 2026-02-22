@@ -70,16 +70,6 @@ export default function ProfilePage({ defaultUsername }) {
   if (loading || authLoading) {
     return (
       <div className="flex flex-col h-screen bg-gray-50 overflow-hidden">
-        {/* TopBar skeleton */}
-        <div className="flex items-center justify-between px-6 py-3 border-b border-zinc-200 bg-white/80 shrink-0 gap-4">
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded skeleton-shimmer-light" />
-            <div className="w-28 h-4 rounded skeleton-shimmer-light" />
-          </div>
-          <div className="w-48 h-8 rounded-xl skeleton-shimmer-light" />
-          <div className="w-16 h-8 rounded-xl skeleton-shimmer-light" />
-        </div>
-
         {/* Main layout row — mirrors App.jsx layout-row */}
         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto px-6 py-6 gap-6 layout-row">
           {/* Bio sidebar skeleton */}
