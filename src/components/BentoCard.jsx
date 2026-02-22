@@ -2,6 +2,8 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { GripVertical, Check, X } from 'lucide-react'
 import { UPDATE_CARD_CONTENT, RESIZE_CARD } from '../store/cardStore.js'
 import { clampBento, parseBento, formatBento } from '../utils/bentoDimensions.js'
+import { useMediaLoad } from '../contexts/MediaLoadContext.jsx'
+import { extractVideoThumbnail } from '../utils/videoThumbnail.js'
 
 const MAX_RESIZE_ROWS = 4
 
@@ -295,6 +297,37 @@ export default function BentoCard({
   const [autoFontSize, setAutoFontSize] = useState(60)
   const cardRef = useRef(null)
 
+  // ── Media loading state ──────────────────────────────────────────────────
+  const mediaUrl = type === 'image' ? imageUrl : type === 'video' ? videoUrl : null
+  const { isReady, onMediaLoaded } = useMediaLoad(mediaUrl)
+  const [imgLoaded, setImgLoaded] = useState(false)
+  const [videoLoaded, setVideoLoaded] = useState(false)
+  const [thumbnailUrl, setThumbnailUrl] = useState(null)
+
+  // Reset loaded flags when media URL changes
+  useEffect(() => { setImgLoaded(false) }, [imageUrl])
+  useEffect(() => { setVideoLoaded(false) }, [videoUrl])
+
+  // Extract a thumbnail from frame 0 of videos (lightweight — metadata only)
+  useEffect(() => {
+    if (type !== 'video' || !videoUrl) return
+    let cancelled = false
+    extractVideoThumbnail(videoUrl).then(url => {
+      if (!cancelled && url) setThumbnailUrl(url)
+    })
+    return () => { cancelled = true }
+  }, [type, videoUrl])
+
+  // Preload image once the queue clears this card to load
+  useEffect(() => {
+    if (!isReady || type !== 'image' || !imageUrl) return
+    const img = new Image()
+    img.onload = () => { setImgLoaded(true); onMediaLoaded() }
+    img.onerror = () => { setImgLoaded(true); onMediaLoaded() }
+    img.src = imageUrl
+    return () => { img.onload = null; img.onerror = null }
+  }, [isReady, imageUrl, type, onMediaLoaded]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Adjust mode local state ──────────────────────────────────────────────
   const [adjScale, setAdjScale] = useState(1)
   const [adjOffsetX, setAdjOffsetX] = useState(0)
@@ -398,24 +431,36 @@ export default function BentoCard({
       onMouseEnter={() => isEditMode && setIsHovered(true)}
       onMouseLeave={() => isEditMode && setIsHovered(false)}
     >
-      {/* Image background — inner div so we can apply transform for adjust mode */}
+      {/* ── Image background ───────────────────────────────────────────── */}
       {type === 'image' && imageUrl && (
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            backgroundImage: `url(${imageUrl})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            backgroundRepeat: 'no-repeat',
-            transformOrigin: 'center',
-            transform: (activeScale !== 1 || activeOffsetX !== 0 || activeOffsetY !== 0)
-              ? `scale(${activeScale}) translate(${activeOffsetX / activeScale}px, ${activeOffsetY / activeScale}px)`
-              : undefined,
-          }}
-        />
+        <>
+          {/* Skeleton shimmer — visible until the image has loaded */}
+          {!imgLoaded && (
+            <div className="absolute inset-0 pointer-events-none animate-pulse bg-black/10" />
+          )}
+
+          {/* Actual image — only rendered once the queue releases this card,
+              fades in smoothly once the browser finishes loading it */}
+          {isReady && (
+            <div
+              className="absolute inset-0 pointer-events-none transition-opacity duration-500"
+              style={{
+                backgroundImage: `url(${imageUrl})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                backgroundRepeat: 'no-repeat',
+                transformOrigin: 'center',
+                transform: (activeScale !== 1 || activeOffsetX !== 0 || activeOffsetY !== 0)
+                  ? `scale(${activeScale}) translate(${activeOffsetX / activeScale}px, ${activeOffsetY / activeScale}px)`
+                  : undefined,
+                opacity: imgLoaded ? 1 : 0,
+              }}
+            />
+          )}
+        </>
       )}
 
-      {/* Video background — wrapped so we can apply the same transform */}
+      {/* ── Video background ───────────────────────────────────────────── */}
       {type === 'video' && videoUrl && (
         <div
           className="absolute inset-0 pointer-events-none"
@@ -426,14 +471,37 @@ export default function BentoCard({
               : undefined,
           }}
         >
-          <video
-            src={videoUrl}
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="w-full h-full object-cover"
-          />
+          {/* Skeleton shimmer — visible until either thumbnail or video is ready */}
+          {!thumbnailUrl && !videoLoaded && (
+            <div className="absolute inset-0 animate-pulse bg-black/10" />
+          )}
+
+          {/* Thumbnail (frame 0) — shown while the full video is loading */}
+          {thumbnailUrl && (
+            <div
+              className="absolute inset-0 transition-opacity duration-500"
+              style={{
+                backgroundImage: `url(${thumbnailUrl})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                opacity: videoLoaded ? 0 : 1,
+              }}
+            />
+          )}
+
+          {/* Actual video — only mounted once the queue releases this card */}
+          {isReady && (
+            <video
+              src={videoUrl}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="w-full h-full object-cover transition-opacity duration-500"
+              style={{ opacity: videoLoaded ? 1 : 0 }}
+              onLoadedData={() => { setVideoLoaded(true); onMediaLoaded() }}
+            />
+          )}
         </div>
       )}
 

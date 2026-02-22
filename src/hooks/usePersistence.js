@@ -2,6 +2,8 @@ import { useEffect, useCallback, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { saveProfile } from '../lib/supabaseQueries.js'
 import { LOAD_STATE, SAVE } from '../store/cardStore.js'
+import { parseBento } from '../utils/bentoDimensions.js'
+import { compressFromUrl, estimateCardMaxDimension } from '../utils/imageCompression.js'
 
 /** Collect all blob URLs from state (cards + bio avatar) */
 function collectBlobUrls(state) {
@@ -75,11 +77,35 @@ export function usePersistence(state, dispatch, profileData, profileUserId) {
     setSaveError(null)
 
     try {
+      // Compress any uncompressed image blobs before uploading.
+      // Videos can't be re-encoded client-side — just skip them.
+      // On failure, fall back to the original blob.
+      const compressionMap = {} // originalBlobUrl -> compressedBlobUrl
+      for (const section of state.sections || []) {
+        for (const card of section.cards || []) {
+          if (
+            card.content.type === 'image' &&
+            card.content.imageUrl?.startsWith('blob:') &&
+            !card.content.isCompressed
+          ) {
+            try {
+              const { cols, rows } = parseBento(card.bento)
+              const maxDim = estimateCardMaxDimension(cols, rows, state.gridConfig)
+              const compressed = await compressFromUrl(card.content.imageUrl, maxDim)
+              if (compressed) compressionMap[card.content.imageUrl] = compressed
+            } catch {
+              // Upload original if compression fails
+            }
+          }
+        }
+      }
+
       // Collect blob URLs and upload to Supabase Storage
+      // Use compressed version when available, otherwise upload original
       const blobUrls = collectBlobUrls(state)
       const urlMap = {}
       for (const url of blobUrls) {
-        urlMap[url] = await uploadBlob(url, profileUserId)
+        urlMap[url] = await uploadBlob(compressionMap[url] ?? url, profileUserId)
       }
 
       // Build state snapshot with public URLs

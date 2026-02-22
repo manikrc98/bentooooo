@@ -44,6 +44,7 @@ export function makeCard(bento = '1x1', id, type = 'image') {
       mediaScale: 1,          // zoom multiplier for image/video (1 = cover)
       mediaOffsetX: 0,        // horizontal pan offset in px from center
       mediaOffsetY: 0,        // vertical pan offset in px from center
+      isCompressed: false,    // true after the Compress action has run on this card
     },
   }
 }
@@ -137,11 +138,26 @@ export function reducer(state, action) {
         ...state,
         sections: state.sections.map(s => ({
           ...s,
-          cards: s.cards.map(c =>
-            c.id === action.payload.id
-              ? { ...c, content: { ...c.content, ...action.payload.updates } }
-              : c
-          ),
+          cards: s.cards.map(c => {
+            if (c.id !== action.payload.id) return c
+            const updates = action.payload.updates
+            // If a new media URL is being set (and isCompressed is not explicitly
+            // included in the same update), reset the compression flag so the
+            // Compress button knows this card needs re-processing.
+            const urlChanged =
+              !('isCompressed' in updates) && (
+                ('imageUrl' in updates && updates.imageUrl !== c.content.imageUrl) ||
+                ('videoUrl' in updates && updates.videoUrl !== c.content.videoUrl)
+              )
+            return {
+              ...c,
+              content: {
+                ...c.content,
+                ...updates,
+                ...(urlChanged ? { isCompressed: false } : {}),
+              },
+            }
+          }),
         })),
         isDirty: true,
       }

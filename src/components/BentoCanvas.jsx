@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react'
 import SectionHeader from './SectionHeader.jsx'
 import SectionGrid from './SectionGrid.jsx'
 import DeleteConfirmModal from './DeleteConfirmModal.jsx'
+import { MediaLoadProvider } from '../contexts/MediaLoadContext.jsx'
 
 function SectionDivider({ index, hovered, onHover, onClick, interactive = true }) {
   return (
@@ -31,6 +32,7 @@ function SectionDivider({ index, hovered, onHover, onClick, interactive = true }
 
 export default function BentoCanvas({ state, dispatch, selectedCardId, onCardSelect, adjustingCardId, onAdjustCancel }) {
   const { sections, mode } = state
+
   const [deletingSectionId, setDeletingSectionId] = useState(null)
   const [hoveredDivider, setHoveredDivider] = useState(null)
   const [dragFrom, setDragFrom] = useState(null)
@@ -160,6 +162,7 @@ export default function BentoCanvas({ state, dispatch, selectedCardId, onCardSel
           <p>No sections yet. Switch to Edit mode to get started.</p>
         </div>
       ) : (
+        <MediaLoadProvider sections={sections}>
         <div className="w-full max-w-4xl mx-auto pb-16">
           {!isDragging && (
             <SectionDivider
@@ -234,6 +237,7 @@ export default function BentoCanvas({ state, dispatch, selectedCardId, onCardSel
             </button>
           )}
         </div>
+        </MediaLoadProvider>
       )}
 
       {deletingSectionId && (
