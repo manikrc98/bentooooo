@@ -53,6 +53,7 @@ export async function loadProfileByUsername(username) {
         mediaScale: card.media_scale ?? 1,
         mediaOffsetX: card.media_offset_x ?? 0,
         mediaOffsetY: card.media_offset_y ?? 0,
+        mediaFit: card.media_fit ?? 'cover',
       },
     })
   }
@@ -85,12 +86,66 @@ export async function loadProfileByUsername(username) {
     },
   }
 
+  if (import.meta.env.DEV) await applyLocalDraftCards(profileData)
+
   return { profile, profileData }
+}
+
+// ── LOCAL DRAFTS (dev only) ──────────────────────────────────────────────────
+// Lets case-study cards be previewed on localhost before they exist in
+// Supabase. Reads the gitignored public/case-studies-draft/cards.json.
+// Skipped whenever someone is signed in, and saveProfile refuses to run while
+// drafts are applied, so a draft card can never be published by accident.
+let localDraftsApplied = false
+
+async function applyLocalDraftCards(profileData) {
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (session) return
+    const res = await fetch('/case-studies-draft/cards.json', { cache: 'no-store' })
+    if (!res.ok) return
+    const draft = await res.json()
+    const links = draft.links || {}
+    for (const section of profileData.sections) {
+      for (const card of section.cards) {
+        const key = Object.keys(links).find(k => card.id.startsWith(k))
+        if (key) card.content = { ...card.content, linkUrl: links[key] }
+        const titleKey = Object.keys(draft.titles || {}).find(k => card.id.startsWith(k))
+        if (titleKey) card.content = { ...card.content, title: draft.titles[titleKey] }
+        const contentKey = Object.keys(draft.content || {}).find(k => card.id.startsWith(k))
+        if (contentKey) card.content = { ...card.content, ...draft.content[contentKey] }
+        const sizeKey = Object.keys(draft.sizes || {}).find(k => card.id.startsWith(k))
+        if (sizeKey) card.bento = draft.sizes[sizeKey]
+      }
+      if (section.title === draft.section && Array.isArray(draft.add)) {
+        for (const c of draft.add) {
+          if (section.cards.some(x => x.id === c.id)) continue
+          section.cards.splice(c.position ?? section.cards.length, 0, { id: c.id, bento: c.bento, content: c.content })
+        }
+        if (Array.isArray(draft.order)) {
+          const rank = card => { const i = draft.order.findIndex(k => card.id.startsWith(k)); return i < 0 ? 999 : i }
+          section.cards.sort((a, b) => rank(a) - rank(b))
+        }
+      }
+    }
+    if (draft.bio && profileData.bio) {
+      const bio = profileData.bio
+      if (draft.bio.description) bio.description = draft.bio.description
+      for (const block of bio.blocks || []) {
+        const key = Object.keys(draft.bio.blocks || {}).find(k => block.id.startsWith(k))
+        if (key) Object.assign(block, draft.bio.blocks[key])
+      }
+    }
+    localDraftsApplied = true
+  } catch (e) {
+    console.warn('Local draft cards skipped:', e.message)
+  }
 }
 
 // ── SAVE ──────────────────────────────────────────────────────────────────────
 
 export async function saveProfile(profileUserId, state) {
+  if (localDraftsApplied) throw new Error('Local draft cards are showing. Sign in from a fresh page load before publishing.')
   const { sections, bio, gridConfig } = state
 
   // 1. Update grid config on profiles
@@ -172,6 +227,7 @@ export async function saveProfile(profileUserId, state) {
       media_scale: card.content.mediaScale ?? 1,
       media_offset_x: card.content.mediaOffsetX ?? 0,
       media_offset_y: card.content.mediaOffsetY ?? 0,
+      media_fit: card.content.mediaFit ?? 'cover',
       updated_at: new Date().toISOString(),
     }))
   )
@@ -251,4 +307,27 @@ export async function updateCardThumbnail(cardId, thumbnailUrl) {
     .update({ thumbnail_url: thumbnailUrl })
     .eq('id', cardId)
   if (error) throw new Error(`[cards.update thumbnail] ${error.message}`)
+}
+
+// ── CASE STUDIES ──────────────────────────────────────────────────────────────
+
+// Loads one published case study by slug. Content lives only in Supabase.
+// In local dev, unpublished drafts can be previewed from
+// public/case-studies-draft/<slug>.json (gitignored, never deployed).
+export async function loadCaseStudy(slug) {
+  const { data, error } = await supabase
+    .from('case_studies')
+    .select('slug, eyebrow, title, subtitle, meta, hero_tiles, body_md')
+    .eq('slug', slug)
+    .eq('published', true)
+    .maybeSingle()
+  if (data) return data
+  if (error && error.code !== '42P01' && error.code !== 'PGRST205') console.warn('loadCaseStudy failed:', error.message)
+  if (import.meta.env.DEV) {
+    try {
+      const res = await fetch(`/case-studies-draft/${slug}.json`, { cache: 'no-store' })
+      if (res.ok) return await res.json()
+    } catch { /* no local draft */ }
+  }
+  return null
 }

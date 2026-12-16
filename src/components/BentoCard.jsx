@@ -292,7 +292,7 @@ export default function BentoCard({
   const { type = 'image', imageUrl, videoUrl, thumbnailUrl: savedThumbnailUrl,
           text, title, bgColor, textColor, linkUrl,
           manualFontSize = null,
-          mediaScale = 1, mediaOffsetX = 0, mediaOffsetY = 0,
+          mediaScale = 1, mediaOffsetX = 0, mediaOffsetY = 0, mediaFit = 'cover',
           mediaRefW = null, mediaRefH = null } = content
   const [isHovered, setIsHovered] = useState(false)
   const [shiftHeld, setShiftHeld] = useState(false)
@@ -551,7 +551,8 @@ export default function BentoCard({
               className="absolute inset-0 transition-opacity duration-500"
               style={{
                 backgroundImage: `url(${thumbnailUrl})`,
-                backgroundSize: 'cover',
+                backgroundSize: mediaFit === 'contain' ? 'contain' : 'cover',
+                backgroundRepeat: 'no-repeat',
                 backgroundPosition: 'center',
                 opacity: videoLoaded ? 0 : 1,
               }}
@@ -568,7 +569,7 @@ export default function BentoCard({
               loop
               muted
               playsInline
-              className="w-full h-full object-cover transition-opacity duration-500"
+              className={`w-full h-full ${mediaFit === 'contain' ? 'object-contain' : 'object-cover'} transition-opacity duration-500`}
               style={{ opacity: videoLoaded ? 1 : 0 }}
               onLoadedData={() => { setVideoLoaded(true); onMediaLoaded() }}
             />

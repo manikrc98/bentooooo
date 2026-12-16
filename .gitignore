@@ -28,3 +28,11 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# Private case study notes (names customers, internal data)
+CASE_STUDY_CONTEXT.md
+TASKS.md
+PROGRESS.md
+
+# Local-only case study drafts (content goes to Supabase on publish)
+public/case-studies-draft/
