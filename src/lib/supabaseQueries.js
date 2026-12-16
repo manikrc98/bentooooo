@@ -331,3 +331,61 @@ export async function loadCaseStudy(slug) {
   }
   return null
 }
+
+// ── PROJECT PAGE EDITING (owner only; RLS enforces it) ───────────────────────
+
+export async function loadCaseStudyForEdit(slug) {
+  const { data, error } = await supabase.from('case_studies')
+    .select('slug, eyebrow, title, subtitle, meta, hero_tiles, body_md, published')
+    .eq('slug', slug).maybeSingle()
+  if (error) console.warn('loadCaseStudyForEdit failed:', error.message)
+  return data || null
+}
+
+export async function listCaseStudies() {
+  const { data } = await supabase.from('case_studies').select('slug, title, published').order('title')
+  return data || []
+}
+
+export async function saveCaseStudy(page) {
+  const row = {
+    slug: page.slug,
+    eyebrow: page.eyebrow || null,
+    title: page.title || 'Untitled project',
+    subtitle: page.subtitle || null,
+    meta: page.meta || [],
+    hero_tiles: page.hero_tiles || [],
+    body_md: page.body_md || '',
+    published: !!page.published,
+    updated_at: new Date().toISOString(),
+  }
+  const { error } = await supabase.from('case_studies').upsert(row, { onConflict: 'slug' })
+  if (error) throw new Error(error.message)
+  return row
+}
+
+export async function createCaseStudy(slug, title) {
+  const { data: existing } = await supabase.from('case_studies').select('slug').eq('slug', slug).maybeSingle()
+  if (existing) throw new Error('A page with that address already exists')
+  return saveCaseStudy({
+    slug, title, published: false,
+    eyebrow: 'Category · Platform · Year',
+    subtitle: 'One line on what changed and for whom.',
+    meta: [{ label: 'Role', value: '' }, { label: 'Team', value: '' }, { label: 'Timeline', value: '' }, { label: 'Company', value: '' }],
+    hero_tiles: [
+      { img: '', size: '2x2', bg: '#c9e8f5', caption: '' },
+      { img: '', size: '2x1', bg: '#f5e6d3', caption: '' },
+      { stat: '0', label: 'Describe the number', size: '1x1', bg: '#d3e4cd' },
+      { img: '', size: '1x1', bg: '#dde1f8', caption: '' },
+    ],
+    body_md: '## The problem\n\nWhat was going wrong, and for whom.\n\n## What I did\n\nThe approach, in a few lines.\n\n## Where it landed\n\nThe outcome.\n',
+  })
+}
+
+export async function uploadCaseStudyAsset(file, userId) {
+  const ext = (file.name?.split('.').pop() || file.type.split('/')[1] || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const path = `${userId}/case-studies/upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
+  const { error } = await supabase.storage.from('bento-assets').upload(path, file, { contentType: file.type, upsert: false })
+  if (error) throw new Error(error.message)
+  return supabase.storage.from('bento-assets').getPublicUrl(path).data.publicUrl
+}

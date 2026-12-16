@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useParams, Link, useNavigate } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { loadCaseStudy } from '../lib/supabaseQueries.js'
+import { loadCaseStudy, loadCaseStudyForEdit, saveCaseStudy, createCaseStudy } from '../lib/supabaseQueries.js'
+import { useAuth } from '../contexts/AuthContext.jsx'
+import { EditBar, EditorBody } from '../components/caseStudy/CaseStudyEditor.jsx'
+import { parseBody, serializeBody, slugifyTitle } from '../lib/caseStudyBlocks.js'
+import { Tiles, Paywall, SectionIndex, textOf, slugify } from '../components/caseStudy/shared.jsx'
 
 // Long-form case study page. Content lives in the Supabase `case_studies`
 // table (or a local draft in dev), never in this repo.
@@ -13,154 +17,6 @@ import { loadCaseStudy } from '../lib/supabaseQueries.js'
 //   { img, size: "2x1", bg, caption }        illustration tile
 //   { stat, label, size, bg }                 big-number tile
 //   { quote, size, bg }                       short quote tile
-
-const GAP = 12
-
-function useColumns(ref) {
-  const [state, setState] = useState({ cols: 4, unit: 200 })
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([entry]) => {
-      const w = entry.contentRect.width
-      const cols = w < 560 ? 2 : 4
-      setState({ cols, unit: (w - GAP * (cols - 1)) / cols })
-    })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  return state
-}
-
-// Captions sit under each tile in grey, like figure captions in the article
-// (no pills on the artwork). Leading emoji are dropped to match that style.
-const CAPTION_SPACE = 30
-const cleanCaption = c => String(c || '').replace(/^(\p{Extended_Pictographic}|️|‍|\s)+/u, '')
-
-function Tile({ tile, cols, captioned }) {
-  const [w, h] = String(tile.size || '1x1').split('x').map(Number)
-  const span = Math.min(w, cols)
-  const base = 'relative overflow-hidden rounded-2xl'
-  const cell = { gridColumn: `span ${span}`, gridRow: `span ${h}` }
-  const box = { background: tile.bg || '#f4f4f5', height: captioned ? `calc(100% - ${CAPTION_SPACE}px)` : '100%' }
-  let inner
-  if (tile.stat) {
-    inner = (
-      <div className={`${base} flex flex-col justify-end p-5`} style={box}>
-        <span className={`${String(tile.stat).length > 6 ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl'} font-bold tracking-tight text-zinc-900 leading-none whitespace-nowrap`}>{tile.stat}</span>
-        {tile.label && <span className="mt-2 text-sm leading-snug text-zinc-600">{tile.label}</span>}
-      </div>
-    )
-  } else if (tile.quote) {
-    inner = (
-      <div className={`${base} flex items-end p-5`} style={box}>
-        <span className="text-lg sm:text-xl font-semibold leading-snug text-zinc-800">“{tile.quote}”</span>
-      </div>
-    )
-  } else {
-    inner = (
-      <div className={base} style={box}>
-        {tile.img && <img src={tile.img} alt={cleanCaption(tile.caption)} loading="lazy" className="absolute inset-0 h-full w-full object-contain" />}
-      </div>
-    )
-  }
-  return (
-    <div style={cell}>
-      {inner}
-      {captioned && (
-        <p className="mt-2 truncate text-center text-[13px] text-zinc-400">{cleanCaption(tile.caption)}</p>
-      )}
-    </div>
-  )
-}
-
-function Tiles({ tiles }) {
-  const ref = useRef(null)
-  const { cols, unit } = useColumns(ref)
-  const captioned = tiles.some(t => t.caption)
-  return (
-    <div className="my-10">
-      <div ref={ref} className="grid" style={{ gap: GAP, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: captioned ? unit + CAPTION_SPACE : unit }}>
-        {tiles.map((t, i) => <Tile key={i} tile={t} cols={cols} captioned={captioned} />)}
-      </div>
-    </div>
-  )
-}
-
-const textOf = node => typeof node === 'string' ? node : Array.isArray(node) ? node.map(textOf).join('') : node?.props ? textOf(node.props.children) : ''
-const slugify = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
-
-// Index of the page's key sections, built from its ## headings.
-function SectionIndex({ sections, active, compact }) {
-  if (sections.length < 2) return null
-  const go = (e, id) => {
-    e.preventDefault()
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    history.replaceState(null, '', `#${id}`)
-  }
-  if (compact) {
-    return (
-      <nav aria-label="On this page" className="mt-6 flex flex-wrap gap-2 xl:hidden">
-        {sections.map(s => (
-          <a key={s.id} href={`#${s.id}`} onClick={e => go(e, s.id)}
-            className="rounded-full bg-white px-3 py-1 text-sm text-zinc-600 shadow-sm ring-1 ring-zinc-200 hover:text-zinc-900">{s.title}</a>
-        ))}
-      </nav>
-    )
-  }
-  return (
-    <nav aria-label="On this page" className="hidden xl:block fixed top-28 w-44" style={{ left: 'calc(50% - 24rem - 13rem)' }}>
-      <p className="mb-3 text-xs font-medium uppercase tracking-wide text-zinc-400">On this page</p>
-      <ul className="space-y-1 border-l border-zinc-200">
-        {sections.map(s => (
-          <li key={s.id}>
-            <a href={`#${s.id}`} onClick={e => go(e, s.id)}
-              className={`-ml-px block border-l-2 py-1 pl-3 text-sm transition-colors ${active === s.id ? 'border-zinc-900 font-medium text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-800'}`}>
-              {s.title}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  )
-}
-
-// Medium/NYT-style ending: a blurred teaser of what comes next, with a card on top.
-// The blurred part is deliberately filler (no real content ships in the page source).
-const FILLER = [
-  'We tested the first version with a handful of admins and watched where they paused, backtracked or asked for help.',
-  'Each round changed something specific, from the order of the steps to how much the guide panel said at each point.',
-  'The final screens brought the pieces together into one flow that a first-time admin could finish in a single sitting.',
-]
-function Paywall({ title, body, sections = ['Iterations', 'Final screens'], img, email }) {
-  return (
-    <div className="relative my-16">
-      <div aria-hidden="true" className="pointer-events-none select-none blur-[6px] opacity-70">
-        {sections.map((h, i) => (
-          <div key={h} className="mb-10">
-            <h2 className="text-2xl font-semibold text-zinc-900 mb-3 tracking-tight">{h}</h2>
-            <p className="text-[17px] leading-relaxed text-zinc-600 mb-4">{FILLER[i % FILLER.length]} {FILLER[(i + 1) % FILLER.length]}</p>
-            {i === 0 && img && <img src={img} alt="" className="w-full rounded-2xl" />}
-          </div>
-        ))}
-      </div>
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-gray-50 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-gray-50 to-transparent" />
-      <div className="absolute inset-0 flex items-start justify-center pt-16 sm:pt-24">
-        <div className="mx-4 max-w-md rounded-2xl bg-white p-7 text-center shadow-xl ring-1 ring-zinc-200">
-          <div className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-full bg-zinc-900 text-white">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          </div>
-          <h3 className="text-xl font-semibold text-zinc-900">{title}</h3>
-          <p className="mt-2 text-[15px] leading-relaxed text-zinc-600">{body}</p>
-          {email && (
-            <a href={`mailto:${email}`} className="mt-5 inline-block rounded-full bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-zinc-700">Let's talk</a>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
 
 const md = {
   h2: ({ children }) => <h2 id={slugify(textOf(children))} className="scroll-mt-24 text-2xl font-semibold text-zinc-900 mt-16 mb-3 tracking-tight">{children}</h2>,
@@ -201,18 +57,120 @@ const md = {
   },
 }
 
+// The portfolio owner gets an editor on project pages, like the homepage's
+const OWNER_USERNAME = 'manikrc98'
+
 export default function CaseStudyPage() {
   const { slug } = useParams()
+  const navigate = useNavigate()
+  const { user, profile, loading: authLoading } = useAuth()
+  const isOwner = !!(user && profile?.username === OWNER_USERNAME)
   const [state, setState] = useState({ loading: true, page: null })
 
   useEffect(() => {
+    if (authLoading) return
     let alive = true
     setState({ loading: true, page: null })
-    loadCaseStudy(slug).then(page => { if (alive) setState({ loading: false, page }) })
+    // The owner also sees hidden pages
+    const load = isOwner ? loadCaseStudyForEdit(slug).then(p => p || loadCaseStudy(slug)) : loadCaseStudy(slug)
+    load.then(page => { if (alive) setState({ loading: false, page }) })
     return () => { alive = false }
-  }, [slug])
+  }, [slug, isOwner, authLoading])
 
-  const { loading, page } = state
+  // ── Owner editing state ─────────────────────────────────────────────────
+  // ?edit (used by the homepage link tray) opens straight into edit mode
+  const [mode, setMode] = useState(() => new URLSearchParams(window.location.search).has('edit') ? 'edit' : 'preview')
+  const [draft, setDraftState] = useState(null)
+  const draftRef = useRef(null)
+  const past = useRef([])
+  const future = useRef([])
+  const lastPush = useRef(0)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(null)
+
+  useEffect(() => {
+    const d = isOwner && state.page ? { ...state.page, blocks: parseBody(state.page.body_md) } : null
+    draftRef.current = d
+    setDraftState(d)
+    past.current = []; future.current = []
+    setDirty(false)
+  }, [isOwner, state.page])
+
+  const setDraft = useCallback(updater => {
+    const prev = draftRef.current
+    if (!prev) return
+    const next = typeof updater === 'function' ? updater(prev) : updater
+    if (next === prev) return
+    const now = Date.now()
+    if (now - lastPush.current > 700) {
+      past.current = [...past.current.slice(-49), prev]
+      future.current = []
+      lastPush.current = now
+    }
+    draftRef.current = next
+    setDraftState(next)
+    setDirty(true)
+  }, [])
+
+  const undo = useCallback(() => {
+    if (!past.current.length) return
+    future.current = [draftRef.current, ...future.current].slice(0, 50)
+    const prev = past.current[past.current.length - 1]
+    past.current = past.current.slice(0, -1)
+    draftRef.current = prev; setDraftState(prev); setDirty(true); lastPush.current = 0
+  }, [])
+  const redo = useCallback(() => {
+    if (!future.current.length) return
+    past.current = [...past.current, draftRef.current].slice(-50)
+    const next = future.current[0]
+    future.current = future.current.slice(1)
+    draftRef.current = next; setDraftState(next); setDirty(true); lastPush.current = 0
+  }, [])
+
+  useEffect(() => {
+    if (!isOwner) return
+    const onKey = e => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return // let fields undo their own typing
+      e.preventDefault()
+      e.shiftKey ? redo() : undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isOwner, undo, redo])
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  async function publish() {
+    setSaving(true); setSaveError(null)
+    try {
+      const d = draftRef.current
+      const saved = await saveCaseStudy({ ...d, body_md: serializeBody(d.blocks) })
+      setState(s => ({ ...s, page: saved }))
+    } catch (e) {
+      setSaveError(`Couldn't publish: ${e.message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function createPage(title) {
+    const newSlug = slugifyTitle(title)
+    if (!newSlug) throw new Error('Use a title with letters or numbers')
+    await createCaseStudy(newSlug, title)
+    setMode('edit')
+    navigate(`/case/${newSlug}`)
+  }
+
+  const { loading } = state
+  const page = isOwner && draft ? { ...draft, body_md: serializeBody(draft.blocks) } : state.page
+  const editing = isOwner && draft && mode === 'edit'
   const sections = (page?.body_md || '').match(/^## .+$/gm)?.map(l => { const title = l.slice(3).trim(); return { title, id: slugify(title) } }) || []
   const [active, setActive] = useState(null)
   useEffect(() => {
@@ -293,13 +251,23 @@ export default function CaseStudyPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 overflow-x-clip">
-      <header className="sticky top-0 z-10 border-b border-zinc-200/70 bg-gray-50/85 backdrop-blur">
-        {/* Lines up with the "On this page" index on wide screens, and with the content column below that */}
-        <div className="relative h-[53px]">
-          <Link to="/" className="absolute top-1/2 -translate-y-1/2 left-[max(1.5rem,calc(50%-22.5rem))] xl:left-[calc(50%-37rem)] text-sm text-zinc-500 hover:text-zinc-900">← Manik Chugh</Link>
-        </div>
-      </header>
+      {isOwner && draft ? (
+        <EditBar mode={mode} setMode={setMode} dirty={dirty} saving={saving} saveError={saveError} onSave={publish}
+          published={draft.published} onTogglePublished={() => setDraft(d => ({ ...d, published: !d.published }))}
+          undo={undo} redo={redo} canUndo={past.current.length > 0} canRedo={future.current.length > 0} onCreatePage={createPage} />
+      ) : (
+        <header className="sticky top-0 z-10 border-b border-zinc-200/70 bg-gray-50/85 backdrop-blur">
+          {/* Lines up with the "On this page" index on wide screens, and with the content column below that */}
+          <div className="relative h-[53px]">
+            <Link to="/" className="absolute top-1/2 -translate-y-1/2 left-[max(1.5rem,calc(50%-22.5rem))] xl:left-[calc(50%-37rem)] text-sm text-zinc-500 hover:text-zinc-900">← Manik Chugh</Link>
+          </div>
+        </header>
+      )}
+      {isOwner && draft && !draft.published && (
+        <p className="bg-amber-50 py-2 text-center text-xs font-medium text-amber-700">This page is hidden. Only you can see it until you switch it to Visible and publish.</p>
+      )}
       <main className="mx-auto max-w-3xl px-6 pt-12 pb-32">
+        {editing ? <EditorBody draft={draft} setDraft={setDraft} userId={user.id} /> : <>
         {page.eyebrow && <p className="mb-3 text-sm font-medium text-zinc-400">{page.eyebrow}</p>}
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-zinc-900 leading-[1.08]">{page.title}</h1>
         {page.subtitle && <p className="mt-4 text-xl leading-relaxed text-zinc-500">{page.subtitle}</p>}
@@ -319,6 +287,7 @@ export default function CaseStudyPage() {
         <article>
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={md}>{page.body_md || ''}</ReactMarkdown>
         </article>
+        </>}
       </main>
       {/* Sticky confidentiality note, same on every project page */}
       <footer className="fixed inset-x-0 bottom-0 z-10 border-t border-zinc-300/70 bg-zinc-200/90 backdrop-blur">
